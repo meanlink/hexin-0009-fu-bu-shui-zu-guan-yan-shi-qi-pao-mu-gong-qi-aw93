@@ -10,3 +10,4 @@ JWT_SECRET = os.getenv("JWT_SECRET", "hexin-demo-jwt-key-change-before-deploymen
 DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "Demo2026!")
 SEED_DEMO = os.getenv("SEED_DEMO", "true").lower() == "true"
 APP_NAME = os.getenv("APP_NAME", "hexin-local")
+BACKFILL_TTL_HOURS = int(os.getenv("BACKFILL_TTL_HOURS", "8"))

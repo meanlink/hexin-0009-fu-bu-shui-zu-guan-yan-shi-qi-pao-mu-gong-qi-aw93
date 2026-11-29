@@ -1,5 +1,6 @@
 import { can, table } from "../ui.js";
 import { airApi } from "./api.js";
+import { backfillPanel } from "./backfill.js";
 import { asStationTime, day, hour } from "./clock.js";
 import { sensorStrip } from "./history-chart.js";
 import { attempt, formValues, head, note, notice } from "./layout.js";
@@ -12,13 +13,14 @@ const logForm = `<form class="air-form" data-read-form>
 </form>`;
 
 export async function history(root) {
-  const [series, forecast] = await Promise.all([airApi.readings(), airApi.forecast()]);
+  const [series, forecast, backfill] = await Promise.all([airApi.readings(), airApi.forecast(), airApi.backfill()]);
   const model = forecast.model;
   const canOperate = can("operator", "admin");
   root.classList.add("air-work");
   root.innerHTML = head("总管历史", "时序仪表", "连贯的整点流量决定下一天调度所用的余量曲线。")
     + `<div class="air-split"><section>
       <h2>总管余量纸带</h2>${sensorStrip(series.readings)}
+      ${backfillPanel(backfill, canOperate)}
       <h2>末尾采样</h2>
       ${table(["日期/时间", "表压 kPa", "流量 L/min"], series.readings.slice(-5).reverse().map(row =>
         [day(row.hour) + " " + hour(row.hour), row.gauge_kpa, row.headroom_lpm]))}
@@ -37,11 +39,20 @@ export async function history(root) {
     await history(root);
     note(root, result.stale ? "采样版已经变化，请重新拟合。" : `R${result.revision} 已生成 ${result.hours} 个预测时段。`);
   });
+  const claimButton = root.querySelector("[data-claim]");
+  if (claimButton) claimButton.onclick = attempt(root, claimButton, async () => {
+    const result = await airApi.claimBackfill();
+    await history(root);
+    note(root, result.fresh
+      ? `已派 ${result.order.code}，请补齐 ${result.order.hours.length} 个整点。`
+      : `你已有在途补录单 ${result.order.code}，按单补录即可。`);
+  });
   const form = root.querySelector("[data-read-form]");
   if (form) form.onsubmit = attempt(root, form.querySelector("button"), async () => {
     const data = formValues(form);
     const result = await airApi.record({...data, hour: asStationTime(data.hour)});
     await history(root);
-    note(root, "读数已记录，历史更新为 R" + result.revision + "。");
+    note(root, "读数已记录，历史更新为 R" + result.revision + "。"
+      + (result.credited ? `已计入补录单 ${result.credited}。` : ""));
   });
 }

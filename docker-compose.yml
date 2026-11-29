@@ -9,6 +9,7 @@ x-platform: &platform
     SEED_DEMO: ${SEED_DEMO:-true}
     DEMO_PASSWORD: ${DEMO_PASSWORD:-Demo2026!}
     JWT_SECRET: ${JWT_SECRET:-hexin-demo-jwt-key-change-before-deployment}
+    BACKFILL_TTL_HOURS: ${BACKFILL_TTL_HOURS:-8}
   volumes:
     - artifacts:/artifacts
 services:

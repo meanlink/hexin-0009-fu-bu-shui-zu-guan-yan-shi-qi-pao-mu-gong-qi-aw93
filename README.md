@@ -12,13 +12,15 @@
 
 ## 一天的工作
 
-1. 08:30，汇总工位夹的 `总管V-03_五日整点.csv` 读数，已有 11 月 20～24 日的 120 条合成记录。
-2. 09:00，排班员运行 24 小时预测。11 月 25 日 16:00 附近可用余量约 213 L/min。
-3. 09:18，打开 SHIFT-25 水母走廊气泡幕 B3。回路需 88 L/min，再多留 12 L/min。
-4. 09:22，签发员发布 SHIFT-25。16:00 的总管预算扣除 100 L/min，同时该阀柜预留一小时停阀复位。
-5. 09:30，潮汐互动帘 B7 想同在 16:00 开启，原要求 121 L/min，超出剩余气量并被拒绝。
-6. 09:32，B7 修改为标定 95 L/min 加留 5 L/min，复查两个整点，签发独立回路开阀令。
-7. 15:45，打印班前卡并核对 V-03。如果表演取消，撤销该令释放余量。历史卡保留其原安排并标示撤销。
+1. 08:30，汇总工位夹的 `总管V-03_五日整点.csv` 读数，已有 11 月 20～24 日的 114 条合成记录；交班核对发现 11 月 24 日漏抄 6 个整点，形成 03:00、11:00、18:00 起共三段断档。
+2. 08:40，时序仪表查看断档补录派单。系统按预测影响排序：用完整旧记录重演同钟点同长度的断档，补值后的次日预测与完整记录的预测平均偏差大的段先派；没样本可演的段先补早的。一班最多领一段。
+3. 08:50，领单后按纸表补录漏抄整点。直接录入即计入所领单；单上整点补齐自动结案。过期未补的整点退回重派，迟到的记录照样入表并记到新单，旧单仍算过期。
+4. 09:00，断档补齐后，排班员运行 24 小时预测。11 月 25 日 16:00 附近可用余量约 213 L/min。
+5. 09:18，打开 SHIFT-25 水母走廊气泡幕 B3。回路需 88 L/min，再多留 12 L/min。
+6. 09:22，签发员发布 SHIFT-25。16:00 的总管预算扣除 100 L/min，同时该阀柜预留一小时停阀复位。
+7. 09:30，潮汐互动帘 B7 想同在 16:00 开启，原要求 121 L/min，超出剩余气量并被拒绝。
+8. 09:32，B7 修改为标定 95 L/min 加留 5 L/min，复查两个整点，签发独立回路开阀令。
+9. 15:45，打印班前卡并核对 V-03。如果表演取消，撤销该令释放余量。历史卡保留其原安排并标示撤销。
 
 ## 启动与本地调试
 
@@ -37,7 +39,7 @@ docker compose exec -T backend python -m scripts.seed_demo
 
 变更后端使用 `docker compose up -d --build backend worker`，前端使用 `docker compose up -d --build frontend`。运行日志用 `docker compose logs -f backend worker` 查看。`docker compose down` 停止服务且保留数据卷。数据库、Redis、服务共享产物采用三个命名卷。
 
-代码在 `backend/airlock/`、`backend/migrations/` 与 `frontend/aeration/`。域枚举 `DispatchState`、`BudgetState` 见 `backend/airlock/models.py`、`backend/migrations/10_aeration.sql`（持久化档期状态）和 `frontend/aeration/labels.js`。角色和任务状态位于 `backend/infra/roles.py`、`frontend/session.js`。
+代码在 `backend/airlock/`、`backend/migrations/` 与 `frontend/aeration/`。域枚举 `DispatchState`、`BudgetState`、`BackfillState` 见 `backend/airlock/models.py`、`backend/migrations/10_aeration.sql`（持久化档期状态）、`backend/migrations/11_backfill.sql`（补录派单）和 `frontend/aeration/labels.js`。角色和任务状态位于 `backend/infra/roles.py`、`frontend/session.js`。
 
 | 环境变量 | 操作 |
 |---|---|
@@ -45,10 +47,15 @@ docker compose exec -T backend python -m scripts.seed_demo
 | `FRONTEND_PORT`、`BACKEND_PORT`、`DB_PORT` | 宿主机端口 |
 | `DB_PASSWORD`、`JWT_SECRET` | 数据库和令牌签名 |
 | `SEED_DEMO`、`DEMO_PASSWORD` | 启动自动种子与演示密码 |
+| `BACKFILL_TTL_HOURS` | 补录单有效小时数，过期退回还缺整点 |
 
 ## 预测和发布规则
 
 把连续整点余量 (y_t) 作为 24 小时周期。至少需要覆盖两个日周期的连续 48 条记录，断档应先补录。首两天均值之差除以 24 初始化趋势；每小时减相应日均值，得到季节偏差初值。更新由加性 Holt-Winters 的水平、趋势、季节递推完成，系数为 0.34、0.07、0.25。以水平加预测步数乘趋势加对应季节项产生下 24 点，向下取整并限制在模拟表计范围内；暖机后的顺序单步误差返回 RMSE。固定输入和参数时可复现。表压用于班前对照，预测输入是独立入档的可用流量。
+
+## 断档补录派单规则
+
+首末记录之间的缺抄整点归并为段，经 `GET /backfill` 公示、`POST /backfill/claim` 领取。优先级按预测影响：取完整旧记录重演同钟点同长度的断档，以同钟点历史均值补值后做次日预测，与完整记录的预测逐时平均绝对偏差大的段先派；没样本可演的段按最早先补。一班最多领一段在手；两班同时提交时同一整点只派给一班（在途整点全库唯一），领单重试返回原单不重复派单。补录单默认 8 小时有效（`BACKFILL_TTL_HOURS`）。过期只退回还缺的整点，已补的留在原单；直接补录也算到领单，旧班迟到的记录照样入表，已转派的整点记到新单，旧单仍算过期；单上的整点补齐才结案。
 
 每次补测提升数据版次。新发布逐小时核对当前数据版的预测，扣除共享总管上所有已发布档，即使它们基于早先预测。单阀不允许重叠且必须保留其标定的复位间隔。发布和撤销锁定同一预算账本，因此同时抢占余量时至多有总管能承载的请求成功。已发布档期固定当时的小时预留证据，取消后历史卡仍显示证据。本地演示模拟排班，实际阀柜由站点值班员独立核对。
 

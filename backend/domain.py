@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends
 
+from airlock.backfill import board as backfill_board, claim as claim_backfill, credit_reading
 from airlock.circuits import add_circuit, circuits
 from airlock.demo import seed
 from airlock.dispatch import add, adjust, board
@@ -39,7 +40,9 @@ def history():
 @router.post("/readings", status_code=201, dependencies=[Depends(operator)])
 def add_reading(form: ReadingForm):
     with tx() as db:
-        return record(db, form)
+        result = record(db, form)
+        result["credited"] = credit_reading(db, form.hour)
+        return result
 
 
 @router.get("/flow-estimate")
@@ -54,6 +57,18 @@ def forecast_day():
         revision = control(db, lock=True)
         check_series(readings(db))
     return {"job_id": enqueue("hourly-holt-winters", {"revision": revision})}
+
+
+@router.get("/backfill")
+def backfill_index():
+    with tx() as db:
+        return backfill_board(db)
+
+
+@router.post("/backfill/claim", dependencies=[Depends(operator)])
+def make_backfill_claim(user=Depends(operator)):
+    with tx() as db:
+        return claim_backfill(db, user["email"])
 
 
 @router.get("/dispatch")

@@ -15,3 +15,9 @@ class DispatchState(StrEnum):
 class BudgetState(StrEnum):
     AVAILABLE = "available"
     EXHAUSTED = "exhausted"
+
+
+class BackfillState(StrEnum):
+    OPEN = "open"
+    CLOSED = "closed"
+    EXPIRED = "expired"

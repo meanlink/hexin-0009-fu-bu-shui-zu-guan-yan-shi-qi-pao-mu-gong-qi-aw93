@@ -6,6 +6,8 @@ from airlock.telemetry import control
 
 LOCAL = timezone(timedelta(hours=8))
 FIRST = datetime(2026, 11, 20, 0, tzinfo=LOCAL)
+# 交班核对发现 11 月 24 日漏抄的 6 个整点，形成 03:00、11:00、18:00 起共三段断档。
+MISSED = {datetime(2026, 11, 24, hour, tzinfo=LOCAL) for hour in (3, 4, 11, 18, 19, 20)}
 CIRCUITS = [
     ("B1", "潮沟投影池", "沿岸柜 V-01", 58, 0),
     ("B3", "水母走廊气泡幕", "平台柜 V-03", 88, 1),
@@ -32,7 +34,7 @@ def seed(db):
             """INSERT INTO air_circuits(code,name,cabinet,demand_lpm,rest_hours) VALUES (%s,%s,%s,%s,%s)
                ON CONFLICT (code) DO NOTHING""", circuit,
         )
-    samples = list(fixture())
+    samples = [row for row in fixture() if row["hour"] not in MISSED]
     inserted = 0
     for row in samples:
         inserted += db.execute(
